@@ -1,0 +1,182 @@
+﻿@page "/qr/{Token}"
+@using System.Net.Http.Json
+@inject HttpClient Http
+@inject ISnackbar Snackbar
+@rendermode InteractiveWebAssembly
+
+<MudContainer MaxWidth="MaxWidth.Small" Class="mt-8">
+    @if (loading)
+    {
+        <div class="d-flex flex-column align-center my-8">
+            <MudProgressCircular Color="Color.Primary" Size="Size.Large" Indeterminate="true" />
+            <MudText Class="mt-4">Weryfikacja kodu QR Returno...</MudText>
+        </div>
+    }
+    else if (itemData == null)
+    {
+        <MudAlert Severity="Severity.Error" Variant="Variant.Filled" Class="my-4">
+            @errorMessage
+        </MudAlert>
+    }
+    else
+    {
+        <MudCard Elevation="4" Class="rounded-lg">
+            <MudCardHeader Style="background-color: #594AE2; color: white;">
+                <CardHeaderContent>
+                    <MudText Typo="Typo.h6"><b>Zeskanowano kod Returno</b></MudText>
+                </CardHeaderContent>
+            </MudCardHeader>
+            <MudCardContent Class="pt-6">
+                <MudText Typo="Typo.body1" Class="mb-1">Znaleziony przedmiot:</MudText>
+                <MudText Typo="Typo.h5" Color="Color.Primary" Class="mb-4"><b>@itemData.ItemName</b></MudText>
+
+                <MudDivider Class="my-4" />
+
+                <MudText Typo="Typo.body2" Class="mb-4" Color="Color.Secondary">
+                    Właściciel tego przedmiotu zostanie natychmiast powiadomiony o Twoim zgłoszeniu. Twoje dane pozostaną całkowicie anonimowe.
+                </MudText>
+
+                <MudForm @ref="form" @bind-IsValid="@success">
+                    <MudTextField T="string" Label="Wiadomość dla właściciela" Required="true"
+                                  RequiredError="Wpisz krótką informację, np. gdzie zostawiłeś przedmiot."
+                                  Lines="3" Variant="Variant.Outlined" @bind-Value="reportModel.Description" Class="mb-4" />
+
+                    <MudExpansionPanels Class="mt-4">
+                        <MudExpansionPanel Text="Chcę otrzymać powiadomienie, gdy właściciel odpisze (Opcjonalnie)">
+                            <MudTextField T="string" Label="Twój adres E-mail" @bind-Value="reportModel.FinderEmail"
+                                          HelperText="Użyjemy go wyłącznie do wysłania linku do czatu." />
+                        </MudExpansionPanel>
+                    </MudExpansionPanels>
+                </MudForm>
+            </MudCardContent>
+            <MudCardActions Class="pa-4 d-flex flex-column gap-3">
+                <MudButton Variant="Variant.Filled" Color="Color.Success" FullWidth="true" Size="Size.Large"
+                           Disabled="@(!success || isSubmitting)" OnClick="SubmitReport">
+                    @if (isSubmitting)
+                    {
+                        <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true" />
+                        <MudText Class="ms-2">Wysyłanie zgłoszenia...</MudText>
+                    }
+                    else
+                    {
+                        <MudText><b>WYŚLIJ ZGŁOSZENIE</b></MudText>
+                    }
+                </MudButton>
+            </MudCardActions>
+        </MudCard>
+
+        @if (reportResult != null)
+        {
+            <MudCard Class="mt-6" Style="border-left: 6px solid #4CAF50; background-color: #f6fff6;" Elevation="4">
+                <MudCardContent>
+                    <MudText Typo="Typo.subtitle1" Color="Color.Success"><b>Dziękujemy! Twój dobry uczynek został zarejestrowany.</b></MudText>
+                    <MudText Typo="Typo.body2" Class="mt-2">
+                        Właściciel otrzymał powiadomienie. Twój tymczasowy kod do bezpiecznego kontaktu to:
+                    </MudText>
+                    <MudAlert Severity="Severity.Success" Variant="Variant.Filled" Class="my-3 text-center">
+                        <span style="font-size: 20px; font-weight: bold; letter-spacing: 2px;">@reportResult.ChatRecoveryCode</span>
+                    </MudAlert>
+                    <MudText Typo="Typo.caption" Class="d-block mb-4" Color="Color.Secondary">
+                        Zapisz ten kod, aby móc powrócić do rozmowy w przyszłości.
+                    </MudText>
+
+                    <!-- NOWY PRZYCISK: Wejście do czatu dla Znalazcy -->
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" Size="Size.Large"
+                               Href="@($"/chat/{itemData.ItemId}/finder")">
+                        Otwórz bezpieczny czat z właścicielem
+                    </MudButton>
+                </MudCardContent>
+            </MudCard>
+        }
+
+    }
+</MudContainer>
+
+@code {
+    [Parameter] public string Token { get; set; } = string.Empty;
+
+    private MudForm form = null!;
+    private bool success;
+    private bool loading = true;
+    private bool isSubmitting;
+    private string errorMessage = string.Empty;
+
+    private QrItemDto? itemData;
+    private ReportFormModel reportModel = new();
+    private ReportResultDto? reportResult;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var response = await Http.GetAsync($"api/v1/matching/qr/{Token}");
+            if (response.IsSuccessStatusCode)
+            {
+                itemData = await response.Content.ReadFromJsonAsync<QrItemDto>();
+            }
+            else
+            {
+                errorMessage = "Ten kod QR jest nieprawidłowy, uszkodzony lub nie został jeszcze aktywowany w systemie Returno.";
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Błąd połączenia z serwerem: {ex.Message}";
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private async Task SubmitReport()
+    {
+        if (itemData == null) return;
+        isSubmitting = true;
+        reportResult = null;
+
+        try
+        {
+            var requestBody = new { ItemId = itemData.ItemId, Description = reportModel.Description, FinderEmail = reportModel.FinderEmail };
+            var response = await Http.PostAsJsonAsync("api/v1/matching/reports", requestBody);
+
+            if (response.IsSuccessStatusCode)
+            {
+                reportResult = await response.Content.ReadFromJsonAsync<ReportResultDto>();
+                Snackbar.Add("Zgłoszenie zostało pomyślnie wysłane!", Severity.Success);
+            }
+            else
+            {
+                Snackbar.Add("Nie udało się wysłać zgłoszenia.", Severity.Error);
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Krytyczny błąd: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            isSubmitting = false;
+        }
+    }
+
+    public class ReportFormModel
+    {
+        public string Description { get; set; } = string.Empty;
+        public string? FinderEmail { get; set; }
+    }
+
+    public class QrItemDto
+    {
+        public Guid ItemId { get; set; }
+        public string ItemName { get; set; } = string.Empty;
+        public string ItemStatus { get; set; } = string.Empty;
+    }
+
+    public class ReportResultDto
+    {
+        public string Message { get; set; } = string.Empty;
+        public string ChatRecoveryCode { get; set; } = string.Empty;
+        public string Status { get; set; } = string.Empty;
+    }
+}

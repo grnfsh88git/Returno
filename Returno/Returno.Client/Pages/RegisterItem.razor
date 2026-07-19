@@ -1,0 +1,125 @@
+﻿@page "/add-item"
+@rendermode InteractiveWebAssembly
+<MudPopoverProvider />
+<MudDialogProvider />
+<MudSnackbarProvider />
+
+@inject HttpClient Http
+@inject ISnackbar Snackbar
+
+
+<MudButton Color="Color.Primary" Variant="Variant.Filled" @onclick=kliknal>Add Item</MudButton>
+@if (klik)
+{
+    <MudText>Kliknięto!</MudText>
+}
+<MudContainer MaxWidth="MaxWidth.Small" Class="mt-8">
+    <MudCard Elevation="4">
+        <MudCardHeader>
+            <CardHeaderContent>
+                <MudText Typo="Typo.h5" Color="Color.Primary"><b>Dodaj nowy przedmiot</b></MudText>
+                <MudText Typo="Typo.body2">Zabezpiecz swój przedmiot zanim go zgubisz.</MudText>
+            </CardHeaderContent>
+        </MudCardHeader>
+        <MudCardContent>
+            <MudForm @ref="form" @bind-IsValid="@success">
+                <MudTextField T="string" Label="Nazwa przedmiotu" Required="true" RequiredError="Nazwa jest wymagana!"
+                              @bind-Value="model.Name" For="@(() => model.Name)" Counter="50" MaxLength="50" Class="mb-4" />
+
+                <MudTextField T="string" Label="Opis (cechy charakterystyczne)" Lines="3"
+                              @bind-Value="model.Description" Class="mb-4" />
+
+                <MudSelect T="string" Label="Kategoria" UncheckedIcon="@Icons.Material.Filled.Category" @bind-Value="model.Category" Class="mb-4">
+                    <MudSelectItem Value="@("ELECTRONICS")">Elektronika (Laptop, Telefon)</MudSelectItem>
+                    <MudSelectItem Value="@("KEYS")">Klucze</MudSelectItem>
+                    <MudSelectItem Value="@("DOCUMENTS")">Dokumenty</MudSelectItem>
+                    <MudSelectItem Value="@("OTHER")">Inne</MudSelectItem>
+                </MudSelect>
+
+                <MudTextField T="string" Label="Numer seryjny (Opcjonalnie)"
+                              @bind-Value="model.SerialNumber" />
+            </MudForm>
+        </MudCardContent>
+        <MudCardActions>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(!success || isSubmitting)"
+                       OnClick="SubmitForm" Class="ml-auto">
+                @if (isSubmitting)
+                {
+                    <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true" />
+                    <MudText Class="ms-2">Zapisywanie...</MudText>
+                }
+                else
+                {
+                    <MudText>Zarejestruj przedmiot</MudText>
+                }
+            </MudButton>
+        </MudCardActions>
+    </MudCard>
+
+    @if (createdItemResponse != null)
+    {
+        <MudAlert Severity="Severity.Success" Class="mt-6" Variant="Variant.Filled">
+            Przedmiot zarejestrowany pomyślnie!
+        </MudAlert>
+        <MudCard Class="mt-4" Outlined="true">
+            <MudCardContent Class="d-flex flex-column align-center">
+                <MudText Typo="Typo.h6"><b>Twój unikalny kod QR Returno:</b></MudText>
+
+                <!-- Renderowanie lokalnego kodu SVG bez użycia internetu -->
+                <img src="@createdItemResponse.QrCodeUrl" class="my-4" alt="QR Code" style="width: 200px; height: 200px; border: 1px solid #eee; padding: 10px;" />
+
+                <MudText Typo="Typo.caption">Wydrukuj ten kod i przyklej do przedmiotu.</MudText>
+            </MudCardContent>
+        </MudCard>
+    }
+
+</MudContainer>
+
+    @code {
+    public bool klik = false;
+    private void kliknal()
+    {
+        klik= !klik;
+    }
+    private MudForm? form;
+    private bool success;
+    private bool isSubmitting;
+    private ItemFormModel model = new() { Category = "ELECTRONICS" };
+    private CreatedItemDto createdItemResponse;
+
+    private async Task SubmitForm()
+    {
+        isSubmitting = true;
+        createdItemResponse = null;
+
+        var response = await Http.PostAsJsonAsync("api/v1/catalog/items", model);
+
+        if (response.IsSuccessStatusCode)
+        {
+            createdItemResponse = await response.Content.ReadFromJsonAsync<CreatedItemDto>();
+            Snackbar.Add("Przedmiot został pomyślnie dodany do bazy!", Severity.Success);
+        }
+        else
+        {
+            Snackbar.Add("Wystąpił błąd podczas zapisu przedmiotu.", Severity.Error);
+        }
+
+        isSubmitting = false;
+    }
+
+    public class ItemFormModel
+    {
+        public string Name { get; set; }
+        public string Description { get; set; }
+        public string Category { get; set; }
+        public string SerialNumber { get; set; }
+    }
+
+    public class CreatedItemDto
+    {
+        public Guid Id { get; set; }
+        public string Status { get; set; }
+        public string QrToken { get; set; }
+        public string QrCodeUrl { get; set; }
+    }
+}

@@ -1,0 +1,32 @@
+services:
+  returno-db:
+    image: postgres:16-alpine
+    container_name: returno-postgres-local
+    environment:
+      POSTGRES_USER: returno_admin
+      POSTGRES_PASSWORD: SecretLocalPassword123!
+      POSTGRES_DB: returno_dev_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - returno-network
+
+  returno-cache:
+    image: redis:7.2-alpine
+    container_name: returno-redis-local
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - returno-network
+
+volumes:
+  postgres_data:
+  redis_data:
+
+networks:
+  returno-network:
+    driver: bridge

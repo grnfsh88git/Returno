@@ -1,0 +1,167 @@
+﻿@page "/"
+@using Returno.Client.Models
+@using System.Net.Http.Json
+@inject HttpClient Http
+@inject ISnackbar Snackbar
+@rendermode InteractiveWebAssembly
+
+<MudContainer MaxWidth="MaxWidth.Large" Class="mt-8">
+
+    <!-- Sekcja testu interaktywności -->
+    <MudCard Class="pa-4 mb-4" Outlined="true">
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="kliknal">Test interaktywności</MudButton>
+        @if (klik)
+        {
+            <MudText Class="mt-2" Color="Color.Success"><b>Kliknięto! Interaktywność WASM działa perfekcyjnie.</b></MudText>
+        }
+    </MudCard>
+
+    <MudText Typo="Typo.h4" Class="mb-2"><b>Pulpit Właściciela</b></MudText>
+    <MudText Typo="Typo.body1" Class="mb-6" Color="Color.Secondary">Zarządzaj swoimi przedmiotami i monitoruj ich statusy.</MudText>
+
+    @if (items == null)
+    {
+        <div class="d-flex justify-center my-8">
+            <MudProgressCircular Color="Color.Primary" Size="Size.Large" Indeterminate="true" />
+        </div>
+    }
+    else if (!items.Any())
+    {
+        <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Class="my-4">
+            Nie zarejestrowałeś jeszcze żadnych przedmiotów. Kliknij "Dodaj przedmiot" w menu, aby zabezpieczyć swoją pierwszą zgubę!
+        </MudAlert>
+    }
+    else
+    {
+        <MudGrid>
+            @foreach (var item in items)
+            {
+                <MudItem xs="12" sm="6" md="4">
+                    <MudCard Elevation="3" Class="rounded-lg mud-height-full d-flex flex-column justify-space-between" Style="border-top: 6px solid #594AE2;">
+                        <MudCardContent>
+                            <div class="d-flex justify-space-between align-center mb-2">
+                                <MudText Typo="Typo.h6"><b>@item.Name</b></MudText>
+
+                                @if (item.Status == "Safe")
+                                {
+                                    <MudChip T="string" Color="Color.Success" Size="Size.Small" Variant="Variant.Filled">BEZPIECZNY</MudChip>
+                                }
+                                else
+                                {
+                                    <MudChip T="string" Color="Color.Error" Size="Size.Small" Variant="Variant.Filled">ZAGUBIONY</MudChip>
+                                }
+                            </div>
+
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4" Style="height: 48px; overflow: hidden; text-overflow: ellipsis;">
+                                @(string.IsNullOrWhiteSpace(item.Description) ? "Brak opisu przedmiotu." : item.Description)
+                            </MudText>
+
+                            <div class="d-flex align-center gap-2 mt-2">
+                                <MudIcon Icon="@Icons.Material.Filled.Category" Size="Size.Small" Color="Color.Secondary" />
+                                <MudText Typo="Typo.caption">Kategoria: <b>@item.Category</b></MudText>
+                            </div>
+                        </MudCardContent>
+
+                        <MudCardActions Class="d-flex justify-end gap-2 border-top pa-3" Style="background-color: #fafafa;">
+                            
+                            <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small"
+                                       Href="@($"/chat/{item.Id}/owner")">
+                                Zobacz Czat
+                            </MudButton>
+                            <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small"
+                                       Href="@($"/api/v1/catalog/items/qr-download/{item.QrToken}")" Target="_blank">
+                                Kod QR
+                            </MudButton>
+
+                            @if (item.Status == "Safe")
+                            {
+                                <MudButton Variant="Variant.Filled" Color="Color.Error" Size="Size.Small"
+                                           Disabled="isUpdating" OnClick="@(() => ToggleStatus(item, "lost"))">
+                                    Zgłoś zgubę
+                                </MudButton>
+                            }
+                            else
+                            {
+                                <MudButton Variant="Variant.Filled" Color="Color.Success" Size="Size.Small"
+                                           Disabled="isUpdating" OnClick="@(() => ToggleStatus(item, "safe"))">
+                                    Oznacz jako bezpieczny
+                                </MudButton>
+                            }
+                        </MudCardActions>
+                    </MudCard>
+                </MudItem>
+            }
+        </MudGrid>
+    }
+</MudContainer>
+
+@code {
+    public bool klik = false;
+    private List<ItemBackendDto>? items;
+    private bool isUpdating = false;
+
+    private void kliknal()
+    {
+        klik = !klik;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadItems();
+    }
+
+    private async Task LoadItems()
+    {
+        try
+        {
+            // Korzystamy z bezpośredniego, względnego adresu URL do naszego API
+            items = await Http.GetFromJsonAsync<List<ItemBackendDto>>("api/v1/catalog/items");
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Nie udało się pobrać przedmiotów: {ex.Message}", Severity.Error);
+            items = new List<ItemBackendDto>();
+        }
+    }
+
+    private async Task ToggleStatus(ItemBackendDto item, string action)
+    {
+        if (isUpdating) return;
+        isUpdating = true;
+
+        try
+        {
+            var response = await Http.PutAsync($"api/v1/catalog/items/{item.Id}/{action}", null);
+
+            if (response.IsSuccessStatusCode)
+            {
+                Snackbar.Add(action == "lost" ? "Przedmiot został oznaczony jako ZAGUBIONY!" : "Przedmiot jest bezpieczny.",
+                    action == "lost" ? Severity.Warning : Severity.Success);
+
+                await LoadItems();
+            }
+            else
+            {
+                Snackbar.Add("Serwer odrzucił żądanie zmiany statusu.", Severity.Error);
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Błąd podczas zmiany statusu: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            isUpdating = false;
+        }
+    }
+
+    public class ItemBackendDto
+    {
+        public Guid Id { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public string Description { get; set; } = string.Empty;
+        public string Category { get; set; } = string.Empty;
+        public string Status { get; set; } = "Safe";
+        public string QrToken { get; set; } = string.Empty;
+    }
+}

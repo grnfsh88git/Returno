@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/Components/" />
+  <Folder Name="/Components/Modules/" />
+  <Folder Name="/Components/Modules/Catalog/">
+    <Project Path="Domain/Domain.csproj" />
+    <Project Path="Infrastructure/Infrastructure.csproj" />
+  </Folder>
+  <Project Path="Returno/Returno.Client/Returno.Client.csproj" />
+  <Project Path="Returno/Returno/Returno.csproj" />
+</Solution>

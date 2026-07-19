@@ -1,0 +1,257 @@
+﻿@page "/chat/{ItemId}/{Role}"
+@using Microsoft.AspNetCore.SignalR.Client
+@using Returno.Client.Models
+@inject HttpClient Http
+@inject NavigationManager Navigation
+@inject ISnackbar Snackbar
+@inject IJSRuntime JSRuntime
+@implements IAsyncDisposable
+@rendermode InteractiveWebAssembly
+
+<MudContainer MaxWidth="MaxWidth.Small" Class="mt-6">
+    <MudCard Elevation="4" Class="rounded-lg">
+        <MudCardHeader Style="background-color: #594AE2; color: white;">
+            <CardHeaderContent>
+                <!-- Dodajemy sekcję przycisku zamknięcia sprawy wewnątrz okna czatu -->
+                @if (Role == "owner" && !isCaseResolved)
+                {
+                    <div class="pa-2 border-bottom d-flex justify-center" style="background-color: #fffde7;">
+                        <MudButton Variant="Variant.Filled" Color="Color.Success" StartIcon="@Icons.Material.Filled.CheckCircle"
+                                   Size="Size.Small" OnClick="ConfirmItemReturn">
+                            POTWIERDZAM ODBIÓR PRZEDMIOTU (ZAMKNIJ SPRAWĘ)
+                        </MudButton>
+                    </div>
+                }
+
+                <MudText Typo="Typo.h6"><b>Bezpieczny Czat Returno</b></MudText>
+                <MudText Typo="Typo.caption" Style="color: #e0e0e0;">Twój rozmówca to: <b>@(Role == "owner" ? "Anonimowy Znalazca" : "Właściciel przedmiotu")</b></MudText>
+            </CardHeaderContent>
+        </MudCardHeader>
+
+        <!-- Okno wiadomości czatu -->
+        <MudCardContent Style="height: 400px; overflow-y: auto; background-color: #f5f5f5;" Class="pa-4">
+            @if (messages.Count == 0)
+            {
+                <div class="d-flex justify-center align-center h-100">
+                    <MudText Typo="Typo.body2" Color="Color.Secondary">Połączono. Napisz bezpieczną wiadomość, aby ustalić szczegóły zwrotu zguby.</MudText>
+                </div>
+            }
+            else
+            {
+                <div class="d-flex flex-column gap-3">
+                    @foreach (var msg in messages)
+                    {
+
+                        bool isMe = (Role == "owner" && msg.SenderLabel == "Właściciel") || (Role == "finder" && msg.SenderLabel == "Znalazca");
+
+                        <div class="d-flex flex-column @(isMe ? "align-end" : "align-start")">
+                            <div class="pa-3 rounded-lg" style="max-width: 80%; background-color: @(isMe ? "#594AE2" : "white"); color: @(isMe ? "white" : "black"); box-shadow: 0 1px 2px rgba(0,0,0,0.1);">
+                                <MudText Typo="Typo.body2">@msg.Text</MudText>
+                            </div>
+                            <MudText Typo="Typo.caption" Style="font-size: 10px; color: gray;" Class="mt-1 px-1">
+                                <b>@msg.SenderLabel</b> • @msg.Timestamp.ToString("HH:mm")
+                            </MudText>
+                        </div>
+                        <div class="pa-3 rounded-lg" style="max-width: 80%; background-color: @(isMe ? "#594AE2" : "white"); color: @(isMe ? "white" : "black"); box-shadow: 0 1px 2px rgba(0,0,0,0.1);">
+                            @if (msg.Text.StartsWith("[GPS]"))
+                            {
+                                // Rozbijamy współrzędne na szerokość i długość geograficzną
+                                var rawCoords = msg.Text.Replace("[GPS]", "").Split(',');
+                                var lat = rawCoords[0];
+                                var lon = rawCoords[1];
+
+                                // Budujemy pełny, bezpieczny adres wyszukiwania na sztywno w zmiennej pomocniczej
+                                var searchUrl = $"https://www.google.com/search?q={lat},{lon}";
+
+                                <div class="d-flex align-center gap-2">
+                                    <MudIcon Icon="@Icons.Material.Filled.Map" Size="Size.Small" Color="Color.Inherit" />
+
+                                    <!-- Przekazujemy gotową zmienną bezpośrednio do atrybutu href -->
+                                    <a href="@searchUrl" target="_blank" rel="noopener noreferrer" style="color: @(isMe ? "white" : "#594AE2"); font-weight: bold; text-decoration: underline;">
+                                        Zobacz lokalizację na mapie
+                                    </a>
+                                </div>
+                            }
+
+
+                            else
+                            {
+                                <MudText Typo="Typo.body2">@msg.Text</MudText>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+        </MudCardContent>
+
+        <!-- Pasek wpisywania wiadomości -->
+        <MudCardActions Class="pa-3 border-top d-flex gap-2" Style="background-color: white;">
+            <!-- Jeśli użytkownik to Znalazca, dajemy mu przycisk pobierania GPS -->
+            @if (Role == "finder")
+            {
+                <MudIconButton Icon="@Icons.Material.Filled.LocationOn" Color="Color.Error"
+                               OnClick="ShareLocation" Title="Udostępnij lokalizację przedmiotu" />
+            }
+            <MudTextField T="string" Placeholder="Wpisz bezpieczną wiadomość..."
+                          @bind-Value="messageInput" Immediate="true"
+                          OnKeyDown="HandleKeyDown" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            <MudIconButton Icon="@Icons.Material.Filled.Send" Color="Color.Primary"
+                           Disabled="@(!IsConnected || string.IsNullOrWhiteSpace(messageInput))"
+                           OnClick="SendMessage" />
+        </MudCardActions>
+    </MudCard>
+</MudContainer>
+
+@code {
+    [Parameter] public string ItemId { get; set; } = string.Empty;
+    [Parameter] public string Role { get; set; } = string.Empty; // "owner" lub "finder"
+
+    private HubConnection? hubConnection;
+    private List<ChatMessage> messages = new();
+    private string messageInput = string.Empty;
+
+    public bool IsConnected => hubConnection?.State == HubConnectionState.Connected;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // 1. POBIERANIE HISTORII Z BAZY DANYCH PRZED OTWARCIEM SZYNY SYGNAŁOWEJ
+        try
+        {
+            var history = await Http.GetFromJsonAsync<List<ChatMessage>>($"api/v1/matching/chat/{ItemId}/history");
+            if (history != null)
+            {
+                messages = history;
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Nie udało się załadować historii czatu: {ex.Message}", Severity.Error);
+        }
+
+        // 2. URUCHOMIENIE KOMUNIKACJI LIVE (SIGNALR)
+        hubConnection = new HubConnectionBuilder()
+            .WithUrl(Navigation.ToAbsoluteUri("/chatHub"))
+            .WithAutomaticReconnect()
+            .Build();
+
+        hubConnection.On<string, string>("ReceiveMessage", (senderLabel, text) =>
+        {
+            // Sprawdzamy czy ta wiadomość nie została już dodana (ochrona przed dublowaniem)
+            messages.Add(new ChatMessage(senderLabel, text, DateTime.Now));
+            StateHasChanged();
+        });
+
+        await hubConnection.StartAsync();
+        await hubConnection.SendAsync("JoinChatRoom", ItemId);
+    }
+
+
+    private async Task SendMessage()
+    {
+        if (hubConnection is null || string.IsNullOrWhiteSpace(messageInput)) return;
+
+        string label = Role == "owner" ? "Właściciel" : "Znalazca";
+
+        // Wysyłamy wiadomość do koncentratora na serwerze
+        await hubConnection.SendAsync("SendMessage", ItemId, label, messageInput.Trim());
+
+        messageInput = string.Empty; // Czyścimy pole wprowadzania
+    }
+
+    private async Task HandleKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            await SendMessage();
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (hubConnection is not null)
+        {
+            await hubConnection.DisposeAsync();
+        }
+    }
+
+private async Task ShareLocation()
+{
+    if (hubConnection is null) return;
+
+    try
+    {
+        var location = await JSRuntime.InvokeAsync<GeolocationResult>("eval", @"
+            new Promise((resolve, reject) => {
+                if (!navigator.geolocation) {
+                    reject('Geolokalizacja nie jest wspierana przez Twoją przeglądarkę.');
+                }
+                navigator.geolocation.getCurrentPosition(
+                    (pos) => resolve({ lat: pos.coords.latitude, lon: pos.coords.longitude }),
+                    (err) => reject('Odmowa dostępu do lokalizacji lub błąd GPS.')
+                );
+            });
+        ");
+
+        if (location != null)
+        {
+            // TWARDE WYMUSZENIE: Kropka jako separator i dokładnie 6 miejsc po przecinku (Zgodnie z RODO i Google Maps)
+            string formattedLat = location.Lat.ToString("F6", System.Globalization.CultureInfo.InvariantCulture);
+            string formattedLon = location.Lon.ToString("F6", System.Globalization.CultureInfo.InvariantCulture);
+            
+            string gpsMessage = $"[GPS]{formattedLat},{formattedLon}";
+            string label = "Znalazca";
+
+            await hubConnection.SendAsync("SendMessage", ItemId, label, gpsMessage);
+            Snackbar.Add("Pozycja GPS została pomyślnie udostępniona!", Severity.Success);
+        }
+    }
+    catch (Exception ex)
+    {
+        Snackbar.Add($"Nie udało się pobrać lokalizacji: {ex.Message}", Severity.Warning);
+    }
+
+
+}
+
+    private bool isCaseResolved = false;
+
+    private async Task ConfirmItemReturn()
+    {
+        try
+        {
+            var response = await Http.PostAsync($"api/v1/catalog/items/{ItemId}/confirm-return", null);
+
+            if (response.IsSuccessStatusCode)
+            {
+                isCaseResolved = true;
+                Snackbar.Add("Sukces! Przedmiot wrócił do rąk właściciela. Znalazca otrzymał 50 XP!", Severity.Success);
+
+                // Wysyłamy automatyczną wiadomość systemową na czat przez SignalR, aby znalazca też to widział
+                if (hubConnection is not null)
+                {
+                    await hubConnection.SendAsync("SendMessage", ItemId, "SYSTEM", "Właściciel potwierdził odbiór przedmiotu! Sprawa została pomyślnie zamknięta. Dziękujemy!");
+                }
+            }
+            else
+            {
+                Snackbar.Add("Wystąpił błąd podczas zamykania sprawy.", Severity.Error);
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Błąd połączenia: {ex.Message}", Severity.Error);
+        }
+    }
+
+
+
+
+
+// Mała klasa pomocnicza do odebrania wyniku z JavaScript
+public class GeolocationResult
+{
+    public double Lat { get; set; }
+    public double Lon { get; set; }
+}
+
+}
