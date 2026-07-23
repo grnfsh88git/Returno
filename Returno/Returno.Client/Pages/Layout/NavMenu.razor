@@ -1,0 +1,25 @@
+﻿@rendermode InteractiveWebAssembly
+
+<MudPopoverProvider />
+<MudDialogProvider />
+<MudSnackbarProvider />
+
+<MudAppBar Elevation="1" >
+    <MudText Typo="Typo.h5" Class="ms-3"><b>Returno </b></MudText>
+    <MudText Typo="Typo.body2" Class="me-4"><i>Every item has a way home. </i></MudText>
+
+    <!-- Tutaj wstawiamy nasz w pełni interaktywny pasek -->
+
+       
+    <MudMenu Class="ms-3" Label="PULPIT WŁAŚCICIELA" Color="Color.Tertiary" Size="Size.Small" Variant="Variant.Outlined">
+                 <MudMenuItem Href="/" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Dashboard" IconColor="Color.Tertiary">Twoje przedmioty</MudMenuItem>
+                 <MudMenuItem Href="/add-item" Icon="@Icons.Material.Filled.AddCircle" IconColor="Color.Tertiary">Dodaj przedmiot</MudMenuItem>
+                 <MudMenuItem Href="/manual-report" Icon="@Icons.Material.Filled.Psychology" IconColor="Color.Secondary">Zgłoś bez QR (AI)</MudMenuItem>
+            </MudMenu>
+
+
+    <MudButton Class="ms-3" Href="/login" StartIcon="@Icons.Material.Filled.Login" Color="Color.Warning" Size="Size.Small" Variant="Variant.Outlined">Zaloguj / Rejestracja</MudButton>
+
+
+
+</MudAppBar>
