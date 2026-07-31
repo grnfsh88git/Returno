@@ -69,12 +69,11 @@
                 var result = await response.Content.ReadFromJsonAsync<LoginResultDto>();
                 if (result != null)
                 {
-                    // Wstrzykujemy token do domyślnych nagłówków HttpClient, aby każde kolejne zapytanie było autoryzowane!
-                    Http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", result.Token);
-                    
-                    // Powiadamiamy system Blazera o pomyślnym zalogowaniu
-                    ((JwtAuthStateProvider)AuthStateProvider).NotifyUserAuthentication(result.Token);
-                    
+                    // USUNIĘTO: Ręczne ustawianie nagłówka HttpClient (teraz dba o to JwtAuthStateProvider)
+
+                    // ZMIANA: Dodano 'await' przed asynchroniczną metodą powiadomienia dostawcy stanu
+                    await ((JwtAuthStateProvider)AuthStateProvider).NotifyUserAuthentication(result.Token);
+
                     Snackbar.Add("Zalogowano pomyślnie!", Severity.Success);
                     Navigation.NavigateTo("/");
                 }
@@ -87,6 +86,7 @@
         catch (Exception ex) { Snackbar.Add($"Błąd: {ex.Message}", Severity.Error); }
         finally { isProcessing = false; }
     }
+
 
     private async Task HandleRegister()
     {

@@ -41,6 +41,10 @@ public sealed class ItemConfiguration : IEntityTypeConfiguration<Item>
         builder.Property(x => x.QrToken)
             .IsRequired()
             .HasMaxLength(64);
+        // Indeks unikalny na token QR
+        builder.Property(x => x.HasUnreadMessages)
+            .IsRequired()
+            .HasMaxLength(1);
 
         builder.HasIndex(x => x.QrToken).IsUnique();
     }

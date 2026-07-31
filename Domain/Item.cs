@@ -15,6 +15,7 @@ public sealed class Item
     public ItemStatus Status { get; private set; }
     public string QrToken { get; private set; }
     public DateTime CreatedAt { get; private set; }
+    public bool HasUnreadMessages { get; private set; }
 
     // Konstruktor prywatny na potrzeby ORM (EF Core wymaga bezparametrowego lub dopasowanego)
     private Item() { }
@@ -43,7 +44,8 @@ public sealed class Item
             SerialNumber = serialNumber?.Trim().Replace(" ", ""),
             Status = ItemStatus.Safe, // Nowy przedmiot jest domyślnie bezpieczny
             QrToken = Guid.NewGuid().ToString("N"), // Generujemy unikalny, losowy token do kodu QR
-            CreatedAt = DateTime.UtcNow
+            CreatedAt = DateTime.UtcNow,
+            HasUnreadMessages = false
         };
     }
 
@@ -67,5 +69,15 @@ public sealed class Item
     public void MarkAsSafe()
     {
         Status = ItemStatus.Safe;
+    }
+    public void MarkAsHavingUnreadMessages()
+    {
+        if (HasUnreadMessages) return; // Idempotentność - jeśli już ma status true, nic nie rób
+        HasUnreadMessages = true;
+    }
+    public void MarkAsRead()
+    {
+        if (!HasUnreadMessages) return; // Jeśli już przeczytane, pomiń zapis
+        HasUnreadMessages = false;
     }
 }
